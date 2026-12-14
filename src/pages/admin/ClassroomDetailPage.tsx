@@ -1610,9 +1610,14 @@ export default function ClassroomDetailPage() {
                   onChange={e => setAssignmentForm(f => ({ ...f, max_score: e.target.value }))}
                   placeholder="e.g. 100"
                   className="mt-1.5"
+                  disabled={assignmentEditing?.question_count > 0}
                 />
+                {assignmentEditing?.question_count > 0 && <p className="text-xs text-muted-foreground mt-1">Set from the question points</p>}
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">
+              To add multiple-choice or written questions, open the assignment after saving it. Keep it as a draft until the questions are ready.
+            </p>
             <div>
               <Label>Cohort</Label>
               <Select value={assignmentForm.cohort_id} onValueChange={v => setAssignmentForm(f => ({ ...f, cohort_id: v === '__all__' ? '' : v }))}>

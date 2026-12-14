@@ -9,7 +9,7 @@ type UseAssignmentsOptions = {
   enabled?: boolean;
 };
 
-export const ASSIGNMENT_COLUMNS = 'id, classroom_id, cohort_id, unit_id, lesson_id, curriculum_lesson_id, title, instructions, due_date, max_score, status, created_by, created_at, updated_at';
+export const ASSIGNMENT_COLUMNS = 'id, classroom_id, cohort_id, unit_id, lesson_id, curriculum_lesson_id, title, instructions, due_date, max_score, status, question_count, results_released_at, created_by, created_at, updated_at';
 
 export type AssignmentSubmissionPayload = {
   text?: string;
@@ -245,9 +245,15 @@ export function useSubmissions(assignmentId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['submissions', assignmentId] }),
   });
 
+  const saveFeedback = async (submissionId: string, feedback: string) => {
+    const { error } = await supabase.from('assignment_submissions').update({ feedback: feedback.trim() || null }).eq('id', submissionId);
+    if (error) throw error;
+    refetch();
+  };
+
   const submitAssignment = (payload: AssignmentSubmissionPayload) => submitMutation.mutateAsync(payload);
   const gradeSubmission = (submissionId: string, grade: string, feedback: string, score?: number | null) =>
     gradeMutation.mutateAsync({ submissionId, grade, feedback, score });
 
-  return { submissions, loading, refetch, submitAssignment, gradeSubmission };
+  return { submissions, loading, refetch, submitAssignment, gradeSubmission, saveFeedback };
 }

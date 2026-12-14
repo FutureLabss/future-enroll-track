@@ -54,7 +54,7 @@ const STATUS_COLOURS: Record<string, string> = {
   cancelled: 'bg-destructive/15 text-destructive border-destructive/30',
 };
 
-const emptyAssignmentForm = { title: '', instructions: '', due_date: '', cohort_id: '', status: 'draft', max_score: '' };
+const emptyAssignmentForm = { title: '', instructions: '', due_date: '', cohort_id: '', status: 'draft', max_score: '', with_questions: false };
 const emptyPresentationForm = { title: '', instructions: '', cohort_id: '', scheduled_date: '', start_time: '', end_time: '', location: '', meeting_link: '', max_score: '100', pass_score: '50' };
 
 const toDateTimeLocal = (value?: string | null) => {
@@ -705,8 +705,8 @@ export default function ClassroomDetailPage() {
       instructions: assignmentForm.instructions.trim() || null,
       due_date: assignmentForm.due_date || null,
       cohort_id: assignmentForm.cohort_id || null,
-      status: assignmentForm.status,
-      max_score: assignmentForm.max_score ? Number(assignmentForm.max_score) : null,
+      status: !assignmentEditing && assignmentForm.with_questions ? 'draft' : assignmentForm.status,
+      max_score: assignmentForm.max_score && !assignmentForm.with_questions ? Number(assignmentForm.max_score) : null,
     };
 
     try {
@@ -714,7 +714,13 @@ export default function ClassroomDetailPage() {
         await updateAssignment(assignmentEditing.id, payload);
         toast.success('Assignment updated');
       } else {
-        await createAssignment(payload);
+        const created = await createAssignment(payload);
+        if (assignmentForm.with_questions) {
+          toast.success('Assignment created as a draft. Add your questions, then publish.');
+          resetAssignmentModal();
+          navigate(`/admin/assignments/${created.id}`);
+          return;
+        }
         toast.success('Assignment created');
       }
       resetAssignmentModal();
@@ -1606,18 +1612,27 @@ export default function ClassroomDetailPage() {
                 <Input
                   type="number"
                   min={1}
-                  value={assignmentForm.max_score}
+                  value={assignmentForm.with_questions ? '' : assignmentForm.max_score}
                   onChange={e => setAssignmentForm(f => ({ ...f, max_score: e.target.value }))}
-                  placeholder="e.g. 100"
+                  placeholder={assignmentForm.with_questions ? 'From question points' : 'e.g. 100'}
                   className="mt-1.5"
-                  disabled={assignmentEditing?.question_count > 0}
+                  disabled={assignmentForm.with_questions || assignmentEditing?.question_count > 0}
                 />
                 {assignmentEditing?.question_count > 0 && <p className="text-xs text-muted-foreground mt-1">Set from the question points</p>}
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              To add multiple-choice or written questions, open the assignment after saving it. Keep it as a draft until the questions are ready.
-            </p>
+            {!assignmentEditing && (
+              <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium">Add questions</p>
+                  <p className="text-xs text-muted-foreground">Multiple choice, short or long answers. You'll set them up next.</p>
+                </div>
+                <Switch checked={assignmentForm.with_questions} onCheckedChange={v => setAssignmentForm(f => ({ ...f, with_questions: v }))} />
+              </div>
+            )}
+            {assignmentEditing && !(assignmentEditing.question_count > 0) && (
+              <p className="text-xs text-muted-foreground">To add questions, open the assignment from the list.</p>
+            )}
             <div>
               <Label>Cohort</Label>
               <Select value={assignmentForm.cohort_id} onValueChange={v => setAssignmentForm(f => ({ ...f, cohort_id: v === '__all__' ? '' : v }))}>
@@ -1632,7 +1647,7 @@ export default function ClassroomDetailPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+            {!assignmentForm.with_questions && <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
               <div>
                 <p className="text-sm font-medium">Publish immediately</p>
                 <p className="text-xs text-muted-foreground">Students will see this assignment right away</p>
@@ -1641,10 +1656,10 @@ export default function ClassroomDetailPage() {
                 checked={assignmentForm.status === 'published'}
                 onCheckedChange={v => setAssignmentForm(f => ({ ...f, status: v ? 'published' : 'draft' }))}
               />
-            </div>
+            </div>}
             <Button onClick={handleSaveAssignment} disabled={savingAssignment} className="w-full">
               {savingAssignment ? <Loader2 className="animate-spin h-4 w-4 mr-1.5" /> : null}
-              {assignmentEditing ? 'Save Assignment' : 'Create Assignment'}
+              {assignmentEditing ? 'Save Assignment' : assignmentForm.with_questions ? 'Create and add questions' : 'Create Assignment'}
             </Button>
           </div>
         </DialogContent>

@@ -1,6 +1,6 @@
 // @ts-nocheck — pre-existing schema/typegen mismatch (LMS tables not in DB); unblocks build.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -641,6 +641,21 @@ export default function AssignmentDetailPage() {
   const canViewSubmissions = isAdmin || isStaff;
   const { data: quizData, saveQuestions, markAnswer, releaseResults } = useAssignmentQuestions(canViewSubmissions ? id! : '');
   const { submissions } = useSubmissions(canViewSubmissions ? id! : '');
+  const queryClient = useQueryClient();
+  const [publishing, setPublishing] = useState(false);
+
+  const handlePublish = async () => {
+    setPublishing(true);
+    const { error } = await supabase.from('assignments').update({ status: 'published' }).eq('id', id!);
+    setPublishing(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success('Assignment published. Students can see it now.');
+    queryClient.invalidateQueries({ queryKey: ['assignment-detail', id] });
+    queryClient.invalidateQueries({ queryKey: ['assignments', assignment?.classroom_id] });
+  };
 
   if (loading) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   if (!assignment) return <div className="text-center py-20 text-muted-foreground">Assignment not found or access denied.</div>;
@@ -662,7 +677,16 @@ export default function AssignmentDetailPage() {
       <PageHeader
         title={assignment.title}
         description={`${classroom?.name || 'Classroom'}${classroom?.programs?.program_name ? ` · ${classroom.programs.program_name}` : ''}`}
-        actions={<Badge variant={assignment.status === 'published' ? 'default' : 'secondary'} className="capitalize">{assignment.status}</Badge>}
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge variant={assignment.status === 'published' ? 'default' : 'secondary'} className="capitalize">{assignment.status}</Badge>
+            {canGrade && assignment.status === 'draft' && (
+              <Button size="sm" onClick={handlePublish} disabled={publishing}>
+                {publishing && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}Publish
+              </Button>
+            )}
+          </div>
+        }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">

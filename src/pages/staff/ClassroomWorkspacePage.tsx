@@ -1279,9 +1279,13 @@ export default function ClassroomWorkspacePage() {
                         <div><Label>Due Date</Label><Input type="datetime-local" value={assignForm.due_date} onChange={e => setAssignForm({ ...assignForm, due_date: e.target.value })} className="mt-1.5" /></div>
                         <div>
                           <Label>Total Score</Label>
-                          <Input type="number" min={1} value={assignForm.max_score} onChange={e => setAssignForm({ ...assignForm, max_score: e.target.value })} placeholder="e.g. 100" className="mt-1.5" />
+                          <Input type="number" min={1} value={assignForm.max_score} onChange={e => setAssignForm({ ...assignForm, max_score: e.target.value })} placeholder="e.g. 100" className="mt-1.5" disabled={assignEditing?.question_count > 0} />
+                          {assignEditing?.question_count > 0 && <p className="text-xs text-muted-foreground mt-1">Set from the question points</p>}
                         </div>
                       </div>
+                      <p className="text-xs text-muted-foreground">
+                        To add multiple-choice or written questions, open the assignment after saving it. Keep it as a draft until the questions are ready.
+                      </p>
                       <div>
                         <Label>Cohort</Label>
                         <Select value={assignForm.cohort_id || '__all__'} onValueChange={v => setAssignForm({ ...assignForm, cohort_id: v === '__all__' ? '' : v })}>

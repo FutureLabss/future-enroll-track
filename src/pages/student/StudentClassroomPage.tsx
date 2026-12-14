@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useMarkAttendance } from '@/hooks/useAttendance';
 import { uploadAssignmentImage, useStudentAssignments, useSubmissions } from '@/hooks/useAssignments';
+import { useStudentQuiz, isChoiceQuestion, type QuizAnswer, type QuizQuestion } from '@/hooks/useAssignmentQuiz';
 import { useStudentPresentations } from '@/hooks/usePresentations';
 import { useStudentProgress } from '@/hooks/useAttendance';
 import { useSchedules } from '@/hooks/useSchedules';
@@ -455,6 +456,146 @@ function AttendanceTab({ classroomId, cohortId }: { classroomId: string; cohortI
   );
 }
 
+function QuizBody({ assignment, onSubmitted }: { assignment: any; onSubmitted: () => void }) {
+  const { data, loading, error, submit } = useStudentQuiz(assignment.id);
+  const [answers, setAnswers] = useState<Record<string, QuizAnswer>>({});
+  const [confirming, setConfirming] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  if (loading) return <div className="flex justify-center py-10"><Loader2 className="animate-spin h-6 w-6 text-primary" /></div>;
+  if (error || !data) return <p className="text-sm text-destructive py-6">Could not load this assignment. Please try again.</p>;
+
+  const { questions, submission, released } = data;
+  const taking = !submission && !released;
+  const isAnswered = (q: QuizQuestion) => {
+    const a = answers[q.id];
+    return isChoiceQuestion(q.question_type) ? Boolean(a?.option_ids?.length) : Boolean(a?.text?.trim());
+  };
+  const unanswered = questions.filter(q => !isAnswered(q)).length;
+
+  const choose = (q: QuizQuestion, optionId: string) => {
+    const current = answers[q.id]?.option_ids || [];
+    const option_ids = q.question_type === 'single_choice'
+      ? [optionId]
+      : current.includes(optionId) ? current.filter(x => x !== optionId) : [...current, optionId];
+    setAnswers(a => ({ ...a, [q.id]: { option_ids } }));
+  };
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    try {
+      await submit(answers);
+      toast.success('Submitted! Your tutor will release the results.');
+      setConfirming(false);
+      onSubmitted();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!submission && released) {
+    return <p className="text-sm text-muted-foreground py-6">Results for this assignment have been released, so it is closed for submissions. Please speak to your tutor.</p>;
+  }
+
+  const showResults = Boolean(submission && released);
+  const given = (q: QuizQuestion) => (taking ? answers[q.id] : submission?.answers?.[q.id]) || {};
+
+  return (
+    <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
+      {assignment.instructions && <p className="text-sm text-muted-foreground whitespace-pre-wrap">{assignment.instructions}</p>}
+      {taking && <p className="text-xs text-muted-foreground">Answer every question. You can submit only once.</p>}
+      {submission && !released && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+          Submitted {new Date(submission.submitted_at).toLocaleString('en-NG')}. Your score and the correct answers will appear here once your tutor releases the results.
+        </div>
+      )}
+      {showResults && (
+        <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          {submission.score != null
+            ? <p className="font-medium">Score: {submission.score} / {questions.reduce((s, q) => s + q.points, 0)}</p>
+            : <p className="font-medium">Your tutor is still marking some answers.</p>}
+          {submission.feedback && <p className="mt-1 text-muted-foreground">{submission.feedback}</p>}
+        </div>
+      )}
+
+      {questions.map(q => {
+        const answer = given(q);
+        return (
+          <div key={q.id} className="rounded-lg border border-border p-4">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-sm font-medium whitespace-pre-wrap">{q.position}. {q.prompt}</p>
+              <span className="text-xs text-muted-foreground whitespace-nowrap">
+                {showResults && q.points_awarded != null ? `${q.points_awarded} / ` : ''}{q.points} pt{q.points === 1 ? '' : 's'}
+              </span>
+            </div>
+            {q.question_type === 'multiple_choice' && taking && <p className="text-xs text-muted-foreground mt-1">Select all that apply.</p>}
+
+            {isChoiceQuestion(q.question_type) ? (
+              <div className="mt-3 space-y-2">
+                {q.options.map(o => {
+                  const picked = Boolean(answer.option_ids?.includes(o.id));
+                  const correct = showResults && q.correct_option_ids?.includes(o.id);
+                  return (
+                    <button
+                      key={o.id}
+                      type="button"
+                      disabled={!taking}
+                      onClick={() => choose(q, o.id)}
+                      className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        correct ? 'border-success/50 bg-success/10'
+                          : picked && showResults ? 'border-destructive/50 bg-destructive/10'
+                          : picked ? 'border-primary bg-primary/5'
+                          : 'border-border'
+                      } ${taking ? 'hover:bg-muted/40' : 'cursor-default'}`}
+                    >
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center border ${q.question_type === 'single_choice' ? 'rounded-full' : 'rounded-sm'} ${picked ? 'border-primary bg-primary' : 'border-muted-foreground'}`}>
+                        {picked && <span className={`h-1.5 w-1.5 bg-primary-foreground ${q.question_type === 'single_choice' ? 'rounded-full' : 'rounded-[1px]'}`} />}
+                      </span>
+                      <span className="flex-1">{o.text}</span>
+                      {correct && <CheckCircle2 className="h-4 w-4 text-success" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : taking ? (
+              q.question_type === 'short_answer' ? (
+                <Input className="mt-3" value={answer.text || ''} onChange={e => setAnswers(a => ({ ...a, [q.id]: { text: e.target.value } }))} placeholder="Your answer" />
+              ) : (
+                <Textarea className="mt-3" rows={5} value={answer.text || ''} onChange={e => setAnswers(a => ({ ...a, [q.id]: { text: e.target.value } }))} placeholder="Write your answer..." />
+              )
+            ) : (
+              <div className="mt-3 space-y-1">
+                <p className="rounded-lg bg-muted/40 p-3 text-sm whitespace-pre-wrap">{answer.text}</p>
+                {showResults && q.accepted_answers?.length > 0 && (
+                  <p className="text-xs text-muted-foreground">Accepted answer: {q.accepted_answers.join(', ')}</p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {taking && (confirming ? (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 space-y-2">
+          <p className="text-sm">You can't change your answers after submitting. Submit now?</p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={handleSubmit} disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}Yes, submit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={submitting}>Keep checking</Button>
+          </div>
+        </div>
+      ) : (
+        <Button className="w-full" onClick={() => setConfirming(true)} disabled={unanswered > 0}>
+          {unanswered > 0 ? `${unanswered} question(s) left to answer` : 'Submit answers'}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function AssignmentsTab({ classroomId, cohortId }: { classroomId: string; cohortId?: string }) {
   const { user } = useAuth();
   const { assignments, loading, refetch } = useStudentAssignments(classroomId, cohortId);
@@ -578,7 +719,8 @@ function AssignmentsTab({ classroomId, cohortId }: { classroomId: string; cohort
         const sub = getSubmission(a);
         const status = getStatus(a);
         const isOverdue = status === 'overdue';
-        const canSubmit = !sub || sub.status !== 'graded';
+        const isQuiz = a.question_count > 0;
+        const canSubmit = !isQuiz && (!sub || sub.status !== 'graded');
         const statusClass = status === 'graded'
           ? 'bg-success/15 text-success border-success/30'
           : status === 'late' || status === 'overdue'
@@ -634,9 +776,20 @@ function AssignmentsTab({ classroomId, cohortId }: { classroomId: string; cohort
                     {sub ? 'Update' : 'Submit'}
                   </Button>
                 )}
+                {isQuiz && (sub || !a.results_released_at) && (
+                  <Button size="sm" variant={sub ? 'outline' : 'default'} onClick={() => setSelected(a)}>
+                    {sub ? (a.results_released_at ? 'View results' : 'View answers') : <><Send className="mr-1.5 h-3.5 w-3.5" />Start</>}
+                  </Button>
+                )}
+                {isQuiz && !sub && a.results_released_at && (
+                  <span className="text-xs text-muted-foreground">Closed</span>
+                )}
               </div>
             </div>
-            {sub && (
+            {isQuiz && sub && !a.results_released_at && (
+              <p className="mt-3 text-sm text-muted-foreground">Submitted. Your score will appear once your tutor releases the results.</p>
+            )}
+            {sub && !isQuiz && (
               <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3 text-sm space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">Your submission</p>
@@ -676,8 +829,11 @@ function AssignmentsTab({ classroomId, cohortId }: { classroomId: string; cohort
       )}
 
       <Dialog open={!!selected} onOpenChange={o => { if (!o) { setSelected(null); resetSubmissionForm(); } }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Submit: {selected?.title}</DialogTitle></DialogHeader>
+        <DialogContent className={selected?.question_count > 0 ? 'max-w-2xl' : undefined}>
+          <DialogHeader><DialogTitle>{selected?.question_count > 0 ? selected?.title : `Submit: ${selected?.title}`}</DialogTitle></DialogHeader>
+          {selected?.question_count > 0 ? (
+            <QuizBody assignment={selected} onSubmitted={() => refetch()} />
+          ) : (
           <div className="space-y-3 mt-2">
             {selected?.instructions && <p className="text-sm text-muted-foreground">{selected.instructions}</p>}
             <div>
@@ -704,6 +860,7 @@ function AssignmentsTab({ classroomId, cohortId }: { classroomId: string; cohort
               {uploadingImage ? 'Uploading image...' : submitting ? 'Submitting...' : 'Submit Assignment'}
             </Button>
           </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

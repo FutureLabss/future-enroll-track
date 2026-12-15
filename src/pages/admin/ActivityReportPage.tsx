@@ -16,9 +16,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
   Activity, BookOpen, CalendarCheck, CalendarClock, CalendarX, ClipboardCheck, ClipboardList,
-  CreditCard, Layers, Search, ShieldCheck, Trash2, UserPlus, Users,
+  ChevronLeft, ChevronRight, CreditCard, Layers, Search, ShieldCheck, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+
+
+const PAGE_SIZE = 50;
 
 const RANGES = [
   { value: '1', label: 'Last 24 hours' },
@@ -158,11 +161,18 @@ export default function ActivityReportPage() {
   const [range, setRange] = useState('7');
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
 
   const { data, loading, error } = useActivityReport(Number(range), category === 'all' ? null : category, canView);
 
   const visible = useMemo(() => filterActivity(data.events, search), [data.events, search]);
-  const days = useMemo(() => groupActivityByDay(visible), [visible]);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const dayTotals = useMemo(() => new Map(groupActivityByDay(visible).map(d => [d.day, d.events.length])), [visible]);
+  const days = useMemo(
+    () => groupActivityByDay(visible.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)),
+    [visible, currentPage],
+  );
   const showHub = isSuperadmin && new Set(data.events.map(e => e.hub_id)).size > 1;
   const stats = data.stats;
   const n = (v: number | undefined) => (loading && !stats ? '…' : Number(v ?? 0).toLocaleString('en-NG'));
@@ -196,7 +206,7 @@ export default function ActivityReportPage() {
         description="Everything happening across classrooms, cohorts, enrollments and payments"
         actions={
           <>
-            <Select value={range} onValueChange={setRange}>
+            <Select value={range} onValueChange={v => { setRange(v); setPage(0); }}>
               <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
               <SelectContent>{RANGES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
             </Select>
@@ -239,9 +249,9 @@ export default function ActivityReportPage() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search activity…" className="pl-8 sm:w-56" />
+              <Input value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} placeholder="Search activity…" className="pl-8 sm:w-56" />
             </div>
-            <Select value={category} onValueChange={setCategory}>
+            <Select value={category} onValueChange={v => { setCategory(v); setPage(0); }}>
               <SelectTrigger className="sm:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
             </Select>
@@ -259,7 +269,7 @@ export default function ActivityReportPage() {
             <div key={day}>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {new Date(`${day}T12:00:00`).toLocaleDateString('en-NG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-                <span className="ml-2 font-normal normal-case">· {events.length} event{events.length === 1 ? '' : 's'}</span>
+                <span className="ml-2 font-normal normal-case">· {dayTotals.get(day) ?? events.length} event{(dayTotals.get(day) ?? events.length) === 1 ? '' : 's'}</span>
               </p>
               <ol className="divide-y divide-border rounded-xl border border-border bg-card">
                 {events.map(e => {
@@ -293,6 +303,22 @@ export default function ActivityReportPage() {
             </div>
           ))}
         </div>
+        {visible.length > PAGE_SIZE && (
+          <div className="mt-6 flex items-center justify-between text-sm text-muted-foreground">
+            <span>
+              Showing {currentPage * PAGE_SIZE + 1}–{Math.min((currentPage + 1) * PAGE_SIZE, visible.length)} of {visible.length.toLocaleString('en-NG')}
+            </span>
+            <div className="flex items-center gap-2">
+              <span>Page {currentPage + 1} of {totalPages}</span>
+              <Button variant="outline" size="icon" className="h-8 w-8" disabled={currentPage === 0} onClick={() => { setPage(currentPage - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} aria-label="Previous page">
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" size="icon" className="h-8 w-8" disabled={currentPage >= totalPages - 1} onClick={() => { setPage(currentPage + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} aria-label="Next page">
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
         {data.events.length >= 2000 && (
           <p className="mt-4 text-center text-xs text-muted-foreground">Showing the latest 2,000 events. Narrow the range or category to see older ones.</p>
         )}
